@@ -269,6 +269,25 @@ def _interval_intersects_sunday(start: datetime, end: datetime, sunday) -> bool:
     return start < day_end.astimezone(UTC) and end > day_start.astimezone(UTC)
 
 
+# 2026 flexible-scheduling procedure: a Sunday game already placed on that
+# Sunday may move among 1:00 PM, 4:05/4:25 PM, and the 8:20 PM SNF listing.
+# The clock stays on that ET date. It is not a seven-day or week-18 window.
+_SUNDAY_FLEX_START = 13 * 60
+_SUNDAY_FLEX_END = 20 * 60 + 20
+
+
+def _same_sunday_flex(kick: datetime, start: datetime, end: datetime) -> bool:
+    from zoneinfo import ZoneInfo
+
+    local = kick.astimezone(ZoneInfo("America/New_York"))
+    if local.weekday() != 6:
+        return False
+    minutes = local.hour * 60 + local.minute
+    if minutes < _SUNDAY_FLEX_START or minutes > _SUNDAY_FLEX_END:
+        return False
+    return _interval_intersects_sunday(start, end, local.date())
+
+
 def _check_inventory(payload: dict, records: list[dict]) -> str | None:
     if payload.get("document_type") != "season_inventory_v1":
         return "inventory_type"
@@ -339,7 +358,9 @@ def _timing(payload: dict, records: list[dict], sunday) -> str | None:
         from zoneinfo import ZoneInfo
 
         kick = kick.replace(tzinfo=ZoneInfo("America/New_York")).astimezone(UTC)
-        if kick < bounds[0] or kick > bounds[1]:
+        if (kick < bounds[0] or kick > bounds[1]) and not _same_sunday_flex(
+            kick, bounds[0], bounds[1]
+        ):
             return "timing_outside_bounds"
     return None
 

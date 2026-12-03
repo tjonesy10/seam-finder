@@ -584,3 +584,18 @@ $ DATABASE_URL=postgresql://seam@127.0.0.1:5432/seam_test python3 -m pytest -q -
 ```
 
 The two skips are the `RUN_NETWORK_TESTS` gates. They do not call DraftKings. The warning is Starlette's deprecation of the httpx test client.
+
+## 2026-12-03 schedule proof
+
+Scheduled lobby captures [47159933969](https://github.com/tjonesy10/seam-finder/actions/runs/47159933969) (2026-12-03 17:13:40Z) and [45722515168](https://github.com/tjonesy10/seam-finder/actions/runs/45722515168) (2026-11-25 23:35:15Z) both printed `games season=2026 status=succeeded`, then `schedule_evidence_missing` and `pipeline stage=proof result=schedule_evidence_missing`, exit 1. [44412832329](https://github.com/tjonesy10/seam-finder/actions/runs/44412832329) (2026-11-18) failed the same way. No salary URL was requested. Manual run [43083114908](https://github.com/tjonesy10/seam-finder/actions/runs/43083114908) on 2026-11-11, season 2026 week 10, passed this proof stage and later failed `missing_rules`.
+
+Public `games.csv` snapshots from nfldata (commits `692e5f9f` Nov 11, `6f47d1dd` Nov 18, `65c41c5c` Nov 25, `5aa726f1` Dec 3) keep the same 272 regular-season ids, teams, and weeks. The only field that changed before the Nov 18 failure was `gametime` on `2026_12_LV_CLE` (13:00→20:20), `2026_12_NE_LAC` (20:20→16:05), and `2026_12_TEN_JAX` (16:05→13:00). Those clocks are still on Sunday 2026-11-29. `dk classic slate` run [46885241144](https://github.com/tjonesy10/seam-finder/actions/runs/46885241144) exits before any loader work because `SEASON` and `WEEK` are empty. That workflow stages a CSV. It does not capture the lobby.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Same-Sunday flex inside a reviewed Sunday | PASS | `test_same_sunday_flex_stays_inside_a_reviewed_sunday`. With the allowance disabled, the 13:00–16:30 slot and a 20:20 kickoff raise `AssertionError`. With the fix, `_timing` returns None. |
+| Other day, morning, other week | PASS | `test_sunday_flex_does_not_cover_another_day_or_morning` stays `timing_outside_bounds`. |
+| Afternoon window unchanged | PASS | `test_afternoon_slate_window_stays_exact`. 16:25 is inside. 16:31, 20:20, and Thursday 20:15 are outside. |
+| Local publish on public week data | PASS | Ephemeral Postgres at Alembic head `0010`, database `seam_flex`. Public `games.parquet` (272 REG rows) plus tight pre-flex slots on the three week-12 games. `verify_schedule` at 2026-12-03 17:13Z returned `verified` and 272 games. Upcoming Sunday is 2026-12-06, `week_of` is `(2026, 13)`, afternoon count 11. Cached public lobby matches draft group 157298. Manual week 14 returns `wrong_season_week`, rows 0. Manual week 13 with a synthetic 11-row CSV returns `succeeded` / `captured`, rows 11, snapshots 1. No salary values printed. No migration. |
+| Classic slate workflow | PASS | Log line is exactly `season and week are required (workflow inputs or DK_SLATE_SEASON and DK_SLATE_WEEK)`. Inputs and repo vars are empty. Not used for lobby capture. |
+| Mutator `--changed` | ADVISORY | Exit 3. `/tmp/mutator/mutator --changed --max-workers 1 --no-coverage --test-command "python3 -m pytest -q tests/test_schedule_sunday_flex.py"`. 256 sites in `loader/schedule_proof.py`: killed 17, survived 239, uncovered 0, score 6.6%. `_same_sunday_flex` 75% (6/8). `_timing` 38.1% (8/21). `_interval_intersects_sunday` 60% (3/5). The file score is low because the command runs only the new flex tests. |
